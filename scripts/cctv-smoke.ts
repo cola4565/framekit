@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { cctvQualityLabels, extractCctvIds, isCctvVideoUrl } from '../electron/cctv'
+import { isCctvH5eStream } from '../electron/cctv-h5e'
 import { parseHlsMaster, parseHlsMedia, qualityLabelOfVariant } from '../electron/hls'
 
 const page =
@@ -111,6 +112,31 @@ assert.notEqual(
   `cctv_${'abc'}_${cctvVariants[2].height}_${cctvVariants[2].bandwidth}`,
   `cctv_${'abc'}_${cctvVariants[3].height}_${cctvVariants[3].bandwidth}`,
   '720P 的两档必须可区分'
+)
+
+assert.equal(
+  isCctvH5eStream(
+    'https://dh5ws01.v.cntv.cn/asp/h5e/hls/2000/0303000a/3/default/abc/2000.m3u8',
+    page
+  ),
+  true,
+  '央视 h5e 高清流必须走逐片解密'
+)
+assert.equal(
+  isCctvH5eStream(
+    'https://newcntv.qcloudcdn.com/asp/hls/450/0303000a/3/default/abc/450.m3u8',
+    page
+  ),
+  false,
+  '央视普通 HLS 不需要解密'
+)
+assert.equal(
+  isCctvH5eStream(
+    'https://example.com/asp/h5e/hls/2000/abc/2000.m3u8',
+    'https://example.com/video/1.html'
+  ),
+  false,
+  '非央视页面不能误判为 h5e'
 )
 
 // 非四档时退回按分辨率生成标签。

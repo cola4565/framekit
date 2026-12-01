@@ -41,9 +41,9 @@ import {
 } from './thumbnail'
 import {
   applyUpdateProxy,
-  canAutoUpdate,
   checkForUpdates,
   downloadUpdate,
+  getAutoUpdateStatus,
   initializeUpdater,
   installUpdate,
   pruneUpdaterCache
@@ -283,10 +283,15 @@ function registerIpc(): void {
     return false
   })
 
-  ipcMain.handle('updates:check', async () => ({
-    ...(await checkForUpdates(app.getVersion())),
-    canAutoUpdate: canAutoUpdate()
-  }))
+  ipcMain.handle('updates:check', async () => {
+    const result = await checkForUpdates(app.getVersion())
+    const status = getAutoUpdateStatus()
+    return {
+      ...result,
+      canAutoUpdate: status === 'installed',
+      autoUpdateStatus: status
+    }
+  })
 
   ipcMain.handle('updates:get-settings', () => getUpdateSettings())
 

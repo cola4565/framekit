@@ -4,7 +4,7 @@
 
 支持 Windows 与 macOS，基于 Electron + React + TypeScript 构建，解析与下载全部在本机完成。
 
-当前正式版：**v1.3.9**
+当前正式版：**v1.3.10**
 
 ![FrameKit 素材解析界面](docs/screenshot-results.png)
 
@@ -12,12 +12,14 @@
 
 ## 下载
 
-- [FrameKit 1.3.9 · Windows x64 安装包](https://github.com/cola4565/framekit/releases/download/v1.3.9/FrameKit-1.3.9-Windows-x64.exe)
-- [FrameKit 1.3.9 · macOS Apple Silicon](https://github.com/cola4565/framekit/releases/download/v1.3.9/FrameKit-1.3.9-macOS-arm64.dmg)
-- [FrameKit 1.3.9 · macOS Intel](https://github.com/cola4565/framekit/releases/download/v1.3.9/FrameKit-1.3.9-macOS-x64.dmg)
+- [FrameKit 1.3.10 · Windows x64 安装包](https://github.com/cola4565/framekit/releases/download/v1.3.10/FrameKit-1.3.10-Windows-x64.exe)
+- [FrameKit 1.3.10 · macOS Apple Silicon](https://github.com/cola4565/framekit/releases/download/v1.3.10/FrameKit-1.3.10-macOS-arm64.dmg)
+- [FrameKit 1.3.10 · macOS Intel](https://github.com/cola4565/framekit/releases/download/v1.3.10/FrameKit-1.3.10-macOS-x64.dmg)
 - [全部版本与更新说明](https://github.com/cola4565/framekit/releases)
 
-Windows 首次安装可以选择安装盘和目录，默认装到 `%LOCALAPPDATA%\Programs\framekit`，也支持 `D:\FrameKit` 等位置；之后可直接在应用内静默更新。从 1.2.0 及更早版本升级需要手动安装一次。macOS 安装包暂未配置 Apple 开发者签名与公证，首次运行时系统可能提示未知开发者；macOS 的应用内静默安装也要等签名配置完成后启用。
+Windows 首次安装可以选择安装盘和目录，默认装到 `%LOCALAPPDATA%\Programs\FrameKit`，也支持 `D:\FrameKit` 等位置；之后可直接在应用内静默更新。从 1.2.0 及更早版本升级需要手动安装一次。macOS 安装包暂未配置 Apple 开发者签名与公证，首次运行时系统可能提示未知开发者；macOS 的应用内静默安装也要等签名配置完成后启用。
+
+应用内静默更新只对 NSIS 安装版开放。直接运行 `release/win-unpacked`、便携版或复制出来的安装目录时，应用只会提供安装包下载，不会调用安装器，避免被当成首次安装后在默认目录再装一份。
 
 Windows 卸载时会删除下载记录、登录态、设置和所有缓存，只保留你实际下载到目标目录的素材文件。macOS 使用 DMG 拖拽安装，没有卸载器；删除 App 后如需清理数据，请手动删除 `~/Library/Application Support` 下对应的 FrameKit 目录。
 
@@ -36,8 +38,8 @@ Windows 卸载时会删除下载记录、登录态、设置和所有缓存，只
 - **抖音专用解析**：捕获 DASH（Dynamic Adaptive Streaming over HTTP，动态自适应流媒体）视频流与独立音频流，按会话参数配对后用内置 ffmpeg 自动合并为标准 MP4；需要登录时可在应用内完成抖音登录。
 - **爱给网专用解析**：搜索页读取公开低清预览；条目页通过站点正常登录流程读取 1080P/720P 等下载规格。未登录或权限不足时只保留公开预览，不绕过登录、验证码、会员或付费限制。
 - **微博专用解析**：视频页与个人主页上的视频（`layerid` 参数）都能直接读出播放地址，并显示标题、时长、文案与封面；需要时可在应用内登录微博以解析仅登录可见的内容。
-- **央视网专用解析**：`tv.cctv.com` 点播页通过视频编号与播放接口读取 HLS 多码率清单，显示标题、封面、时长，并按网页播放器的口径提供 **流畅 / 标清 / 高清 / 超清** 四档清晰度，预览用最低档、下载按你选的档位执行。
-- **应用内静默更新**：右上角“检查更新”读取 GitHub 最新正式版；Windows 版点击“立即更新”后在后台下载，完成后一键重启安装，不弹出安装向导、不询问安装位置。GitHub 接口限流时会自动改用网页通道读取，不会直接失败。
+- **央视网专用解析**：`tv.cctv.com` 点播页通过视频编号与播放接口读取 HLS 多码率清单，显示标题、封面、时长，并按网页播放器的口径提供 **流畅 / 标清 / 高清 / 超清** 四档清晰度，预览用最低档、下载按你选的档位执行；高清与超清使用 H5 加密（h5e）分片时会先逐片解密，再封装为带音轨的 MP4。
+- **应用内静默更新**：右上角“检查更新”读取 GitHub 最新正式版；Windows **NSIS 安装版**点击“立即更新”后在后台下载，完成后一键重启安装，不弹出安装向导、不询问安装位置。免安装版与复制目录只提供安装包下载。GitHub 接口限流时会自动改用网页通道读取，不会直接失败。
 - **更新设置**：可在更新弹窗里切换更新源（GitHub 官方 / 自建更新源）、设置更新专用代理、配置下载镜像；网络受限时不用等官方放行。
 - **后台运行**：关闭窗口时选择最小化到系统托盘 / 菜单栏，下载任务继续执行；托盘右键可直接退出。
 - **跨平台打包**：Windows NSIS（Nullsoft Scriptable Install System，安装包制作系统）安装包与 macOS DMG（Apple Disk Image，苹果磁盘映像）配置；应用图标已生成。
@@ -53,7 +55,7 @@ Windows 卸载时会删除下载记录、登录态、设置和所有缓存，只
 3. 默认使用“快速扫描”；如果页面由 JavaScript 动态加载，切换到“深度嗅探”。
 4. 在结果中筛选、预览、勾选素材，然后下载。
 5. 下载进度和文件位置在右上角“下载队列”中查看。
-6. 点击右上角“检查更新”，可查看 GitHub 上的最新正式版；Windows 版点击“立即更新”会在后台下载并静默安装，不弹出安装向导。
+6. 点击右上角“检查更新”，可查看 GitHub 上的最新正式版；Windows 安装版点击“立即更新”会在后台下载并静默安装，不弹出安装向导。
 
 ### Bilibili 说明
 
@@ -182,6 +184,8 @@ npm run dist:mac
 
 构建产物位于 `release/`。
 
+`release/win-unpacked/` 只是解压目录，没有 NSIS 的安装位置登记，只能用于验证解析、下载与合并，不能用来测试应用内自动更新。
+
 `npm run build` 会先执行 `scripts/clean-build.mjs`，删除旧的 `out/` 与 `release/`，避免旧产物、旧语言包或已移除依赖残留到新安装包。安装包只保留当前版本产物。
 
 macOS 的 DMG 打包、签名与公证需要在 macOS 上完成。当前配置未包含 Apple Developer 签名证书；正式分发前需配置 `CSC_LINK`、`CSC_KEY_PASSWORD` 与公证凭据。
@@ -197,7 +201,7 @@ macOS 的 DMG 打包、签名与公证需要在 macOS 上完成。当前配置�
 3. 在本机构建 Windows 安装包：`npm run dist:win`。
 4. 创建并推送 `v1.1.0` 标签，或先在 GitHub 创建同标签的 Release，并手动上传 Windows 安装包。
 5. `.github/workflows/release.yml` 会在 macOS 上构建 DMG 并上传到对应 Release，也可在 Actions 页面手动触发。
-6. 客户端点击“检查更新”即可发现新版本并打开安装包下载。
+6. 客户端点击“检查更新”即可发现新版本；NSIS 安装版可直接应用内更新，免安装版会提供安装包下载。
 
 更新检查只读取公开的 Release 元数据，不会上传任何本地素材、网址或使用记录。
 
@@ -207,6 +211,7 @@ macOS 的 DMG 打包、签名与公证需要在 macOS 上完成。当前配置�
 electron/
   main.ts          主进程、窗口、菜单、IPC 注册
   updater.ts       GitHub Releases 版本检查与平台安装包选择
+  install-context.ts 判断当前副本是否为 NSIS 安装版
   parser.ts        快速扫描与深度嗅探的编排、结果合并
   extractor.ts     静态 HTML/CSS/脚本/元数据解析
   sniffer.ts       隐藏浏览器、DOM 快照、网络请求捕获

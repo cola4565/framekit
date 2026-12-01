@@ -113,6 +113,21 @@ export interface StartDownloadsResult {
   destination: string
 }
 
+/**
+ * 自动更新资格。
+ *
+ * 只有安装器（Windows NSIS）登记在注册表 InstallLocation 中的副本
+ * 才能走应用内静默更新；解压目录、便携版和复制出来的目录一律只能
+ * 下载安装包，避免安装器按默认路径再装一份。
+ */
+export type AutoUpdateStatus =
+  | 'installed'
+  | 'portable'
+  | 'unregistered'
+  | 'unverified'
+  | 'development'
+  | 'unsupported'
+
 export interface UpdateCheckResult {
   currentVersion: string
   latestVersion: string
@@ -125,6 +140,8 @@ export interface UpdateCheckResult {
   downloadUrl: string | null
   downloadName: string | null
   canAutoUpdate?: boolean
+  /** 当前副本的自动更新资格，用于界面给出准确的手动安装提示。 */
+  autoUpdateStatus?: AutoUpdateStatus
   /** 更新信息来自哪个通道：api / web / feed，便于排查限流问题。 */
   source?: 'api' | 'web' | 'feed'
 }

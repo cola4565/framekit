@@ -2,9 +2,14 @@ import { app, session } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { UpdateCheckResult, UpdateDownloadState } from '../src/shared/types'
+import type {
+  AutoUpdateStatus,
+  UpdateCheckResult,
+  UpdateDownloadState
+} from '../src/shared/types'
 import { isNewerVersion, normalizeVersion } from '../src/shared/version'
 import { getDataRoot } from './storage'
+import { detectAutoUpdateStatus } from './install-context'
 import {
   applyMirror,
   fetchLatestTag,
@@ -447,8 +452,38 @@ function readableUpdateError(error: unknown): string {
   return message || '更新失败，请稍后重试'
 }
 
+/**
+ * 当前副本是否处于“安装器登记的安装目录”中。
+ *
+ * 不能只判断 `app.isPackaged`：`release/win-unpacked` 也是 packaged，
+ * 但没有 NSIS 的 InstallLocation 记录，直接 quitAndInstall 会被安装器
+ * 当成首次安装，装到默认目录。
+ */
+export function getAutoUpdateStatus(): AutoUpdateStatus {
+  return detectAutoUpdateStatus(app.isPackaged)
+}
+
 export function canAutoUpdate(): boolean {
-  return app.isPackaged && process.platform === 'win32'
+  return getAutoUpdateStatus() === 'installed'
+}
+
+function autoUpdateBlockedMessage(status: AutoUpdateStatus): string {
+  switch (status) {
+    case 'portable':
+      return '当前是免安装版（win-unpacked / 解压目录）。应用内更新会安装到默认目录，请下载安装包覆盖安装；安装一次后，后续更新才能静默完成。'
+    case 'unregistered':
+      return '当前副本不在安装器登记的安装目录中（可能是复制出来的目录）。应用内更新会安装到原位置，请从原安装目录启动，或下载安装包覆盖安装。'
+    case 'unverified':
+      return '无法确认当前副本的安装位置。为避免重复安装，请下载安装包覆盖安装。'
+    case 'development':
+      return '开发模式不支持应用内自动更新，请使用安装版测试。'
+    case 'unsupported':
+      return process.platform === 'darwin'
+        ? 'macOS 自动安装需要 Apple 开发者签名，当前请下载 DMG 覆盖安装'
+        : '当前平台不支持应用内自动更新'
+    default:
+      return '当前副本不支持应用内自动更新'
+  }
 }
 
 export function initializeUpdater(onState: (state: UpdateDownloadState) => void): void {
@@ -458,7 +493,7 @@ export function initializeUpdater(onState: (state: UpdateDownloadState) => void)
 
   redirectUpdaterCachePath()
   autoUpdater.autoDownload = false
-  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.autoInstallOnAppQuit = canAutoUpdate()
   autoUpdater.allowPrerelease = false
 
   // 更新专用代理：留空跟随系统代理；'direct' 表示直连。
@@ -498,14 +533,12 @@ export function initializeUpdater(onState: (state: UpdateDownloadState) => void)
 }
 
 export async function downloadUpdate(): Promise<void> {
-  if (!canAutoUpdate()) {
-    throw new Error(
-      process.platform === 'darwin'
-        ? 'macOS 自动安装需要 Apple 开发者签名，当前请下载 DMG 覆盖安装'
-        : '开发模式或当前平台不支持应用内自动更新，请使用打包后的安装版'
-    )
+  const status = getAutoUpdateStatus()
+  if (status !== 'installed') {
+    throw new Error(autoUpdateBlockedMessage(status))
   }
 
+  autoUpdater.autoInstallOnAppQuit = true
   installing = false
   lastProgress = { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 }
   emitUpdateState({ phase: 'downloading', ...lastProgress })
@@ -527,8 +560,9 @@ export async function downloadUpdate(): Promise<void> {
 }
 
 export async function installUpdate(): Promise<void> {
-  if (!canAutoUpdate()) {
-    throw new Error('当前版本不支持应用内安装更新')
+  const status = getAutoUpdateStatus()
+  if (status !== 'installed') {
+    throw new Error(autoUpdateBlockedMessage(status))
   }
   if (installing) return
   installing = true

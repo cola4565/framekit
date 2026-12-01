@@ -60,6 +60,25 @@ function sourceLabel(source: UpdateCheckResult['source']): string {
   return 'GitHub API'
 }
 
+function manualUpdateHint(status: UpdateCheckResult['autoUpdateStatus']): string {
+  if (status === 'portable') {
+    return '当前运行的是免安装版（win-unpacked / 解压目录）。应用内更新会把程序安装到默认目录，因此这里只提供安装包下载；安装一次后，后续更新才能静默完成。'
+  }
+  if (status === 'unregistered') {
+    return '当前副本不在安装器登记的安装目录中（可能是复制出来的目录）。应用内更新会安装到原位置，请从原安装目录启动，或下载安装包覆盖安装。'
+  }
+  if (status === 'unverified') {
+    return '无法确认当前副本的安装位置。为避免重复安装，请下载安装包覆盖安装。'
+  }
+  if (status === 'development') {
+    return '开发模式不支持应用内安装，请使用安装版测试更新。'
+  }
+  if (window.framekit.platform === 'darwin') {
+    return 'macOS 应用内静默安装需要 Apple 开发者签名与公证；当前请下载 DMG 覆盖安装。'
+  }
+  return '当前构建暂不支持应用内安装，请下载安装包。安装此版本后，后续更新将自动静默完成。'
+}
+
 export default function UpdateModal({
   currentVersion,
   result,
@@ -196,9 +215,7 @@ export default function UpdateModal({
               </div>
               {manualOnly && (
                 <p className="update-manual-hint">
-                  {window.framekit.platform === 'darwin'
-                    ? 'macOS 应用内静默安装需要 Apple 开发者签名与公证；当前请下载 DMG 覆盖安装。'
-                    : '当前构建暂不支持应用内安装，请下载安装包。安装此版本后，后续更新将自动静默完成。'}
+                  {manualUpdateHint(result.autoUpdateStatus)}
                 </p>
               )}
             </div>

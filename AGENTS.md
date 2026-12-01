@@ -1,6 +1,6 @@
 # FrameKit 项目基线
 
-面向视频剪辑 / 后期工作者的跨平台桌面工具箱。当前只有一个模块：**网页素材解析器**（图片、音频、视频、字幕、其他文件）。仓库：`cola4565/framekit`，当前版本 **1.3.9**，已发布 Windows NSIS 安装包与 macOS DMG（arm64 / x64）。
+面向视频剪辑 / 后期工作者的跨平台桌面工具箱。当前只有一个模块：**网页素材解析器**（图片、音频、视频、字幕、其他文件）。仓库：`cola4565/framekit`，当前版本 **1.3.10**，已发布 Windows NSIS 安装包与 macOS DMG（arm64 / x64）。
 
 ## 技术栈
 
@@ -30,11 +30,14 @@ electron/
   aigei.ts             爱给网持久会话、登录、下载规格读取与正常下载入口
   weibo.ts             微博视频解析（mid 提取、访客身份、移动端接口直取 + 浏览器兜底）
   cctv.ts              央视网点播解析（页面编号、播放接口、HLS 清晰度）
+  cctv-h5e.ts          央视 H5 加密（h5e）流识别
+  cctv-decrypt/        央视高清 H5E 解密器（上游 MIT 代码 + 独立 Worker）
   downloader.ts        下载队列：并发 3、Range/Referer/Cookie、DASH 合并、HLS 分片封装、取消、删除
   download-history.ts  下载记录持久化（最多 200 条）
   media-protocol.ts    framekit-media:// 预览代理（补请求头、转发 Range）
   thumbnail.ts        framekit-thumb:// 视频封面抽帧（ffmpeg 首帧 + 浏览器回退）
   github-fallback.ts  GitHub 免鉴权端点解析（tag / atom feed / 资产列表 / 自建 feed）
+  install-context.ts  判断当前副本是否为 NSIS 安装版（注册表 InstallLocation）
   update-settings.ts  更新设置持久化（更新源 / 镜像 / 代理）
   storage.ts           数据根目录选择、旧数据迁移、非 C 盘路径配置
   cache-cleanup.ts     清理 Electron 缓存，保留 Cookie、登录态、下载历史与用户素材
@@ -63,6 +66,8 @@ scripts/               冒烟测试、演示服务器、构建清理
 - **央视网点播已改成 HLS**：页面里 `video.chapters[].url` 可能全是空串，只有 `hls_url` 有效。`electron/cctv.ts` 先从页面取 `guid` / `parentGuid`，再查 `api.cntv.cn/video/videoinfoByGuid` 与 `vdn.apps.cntv.cn/api/getHttpVideoInfo.do?pid=...`，最后读 master playlist 列出清晰度。不要只靠静态扫描找 MP4。
 - **央视必须用页面 `guid`，不是 `parentGuid`**：`parentGuid` 是整集 GUID，它的播放接口只暴露 480×270 一路；页面 `guid` 是分片视频 GUID，播放接口的 `manifest.hls_h5e_url` 才是网页播放器用的多码率清单。`loadPlayInfo()` 的候选顺序是 `[guid, parentGuid, info.pid]`。
 - **央视四档清晰度**：网页播放器把码率 450 / 850 / 1200 / 2000 分别标成 **流畅 / 标清 / 高清 / 超清**。`cctvQualityLabels()` 负责映射（导出以便测试）。高清与超清同为 720P，资源 ID 必须用 `cctv_<pid>_<height>_<bandwidth>` 才能区分，否则两档会撞 ID。
+- **央视高清是 H5 加密（h5e）**：`hls_h5e_url` 的 TS 容器与普通 HLS 相同，但 H.264 负载被改写，直接下载合并会整段花屏。`electron/cctv-decrypt/` 固定上游 MIT 解密器；下载器按 `pageUrl` 属于央视且分片路径含 `/h5e/` 来识别，启动独立 Worker 逐片解密后再按清单顺序写盘。Worker 由 `scripts/build-cctv-worker.mjs` 单独打成自包含文件，打包后位于 `resources/cctvDecryptWorker.js`。
+- **H5E Worker 不能并进主进程入口**：Rolldown 会把主进程与 Worker 共用的模块抽成 chunk，Worker 被复制到 `resources/` 后会找不到 `out/main/index.js`。必须用 esbuild 单独打包，`extraResources` 只复制 `cctvDecryptWorker.js` 一个文件。
 - **央视播放接口可能不是纯 JSON**：`vdn.apps.cntv.cn` 有时返回 `var html5VideoData = '{...}';getHtml5VideoData(...)` 形式，`fetchJson()` 已兼容这种形态。
 - **HLS 下载**：`.m3u8` 资源走 `downloader.ts` 的 `runHls()`：拉取 TS / fMP4 分片写入单个临时文件，再用 ffmpeg `-c copy` 封装为 MP4，音轨随分片一起保留。输出文件名统一改成 `.mp4`（资源原始文件名可能是 `.m3u8`）。进度按已完成分片时长计算（`DownloadProgress.percent`），不要用 `content-length` 推断。加密 HLS（AES-128）与 `EXT-X-BYTERANGE` 分片会明确报不支持。
 - **HLS 选档不能自动升档**：请求地址本身就是某一档的媒体清单时（央视 / Bilibili 风格），必须用它，绝不能换成 master 里的最高档，否则用户选的低清会变高清。只有请求地址是 master 清单时（通用 `.m3u8` 资源）才用 `bestHlsVariant()` 挑最佳档。
@@ -96,9 +101,10 @@ scripts/               冒烟测试、演示服务器、构建清理
 - **更新包缓存清理**：启动时 `pruneUpdaterCache()` 清空 `<dataRoot>/local/*-updater/pending`，避免旧安装包长期占盘。**不要把它放进 `clearRuntimeCaches()`**：退出安装更新时该函数也会执行，会删掉正在安装的包。
 - **运行时缓存清理范围**：`clearRuntimeCaches()` 覆盖 userData / sessionData / `Partitions` 与 `<dataRoot>/cache`（来自 `getDataRoot()`），只删除已知缓存目录与 `CacheStorage` / `ScriptCache`，不得碰 Cookie、Local Storage、下载历史或用户素材。不要用 `app.getPath('cache')`：Windows 实测会返回 `%APPDATA%` 根目录，递归清理会误删其他应用缓存。
 - **关闭与托盘**：关闭按钮统一走 `window:close-request` → 渲染层确认弹窗 → `window:close-action`；托盘常驻，Windows 最小化隐藏到系统托盘，macOS 使用菜单栏模板图标且原生黄色最小化保留 Dock 行为。
-- **安装与更新**：Windows 使用 assisted NSIS（`oneClick: false` + `allowToChangeInstallationDirectory: true` + `perMachine: false`），首次安装可选安装盘/目录；`assets/installer.nsh` 的 `customInstallMode` 强制当前用户安装，避免每次更新请求管理员权限。更新走 `electron-updater`，`autoDownload=false`，点击“立即更新”才下载；`quitAndInstall(true, true)` 以 `--updated /S` 静默安装，NSIS 复用 HKCU 的 `InstallLocation`，不会重新询问目录。`main.ts` 在调用安装前先置 `appQuitting=true`，避免关闭确认弹窗拦截。
+- **安装与更新**：Windows 使用 assisted NSIS（`oneClick: false` + `allowToChangeInstallationDirectory: true` + `perMachine: false`），首次安装可选安装盘/目录；`assets/installer.nsh` 的 `customInstallMode` 强制当前用户安装，避免每次更新请求管理员权限。更新走 `electron-updater`，`autoDownload=false`，点击“立即更新”才下载；调用 `quitAndInstall(true, true)` 前必须先确认 `getAutoUpdateStatus() === 'installed'`，再以 `--updated /S` 静默安装，NSIS 复用 HKCU 的 `InstallLocation`，不会重新询问目录。`main.ts` 在调用安装前先置 `appQuitting=true`，避免关闭确认弹窗拦截。
+- **自动更新只对安装版开放**：`electron/install-context.ts` 用 `appId` 复刻 electron-builder 的 UUID v5，读取 `HKCU/HKLM\Software\<GUID>` 的 `InstallLocation`，并要求当前 `process.execPath` 所在目录与登记目录一致。`release/win-unpacked`、便携版和复制出来的安装目录一律返回 `portable` / `unregistered`，只提供安装包下载，绝不能调用 `quitAndInstall`；否则 NSIS 会把它当成首次安装，在 `%LOCALAPPDATA%\Programs\FrameKit` 再装一份。
 - **更新清单**：每次 Release 必须同时上传 `latest.yml` 与 `.exe.blockmap`；`scripts/github-release.mjs` 已包含。缺少 `latest.yml` 时 `electron-updater` 会直接报错。
-- **首次迁移**：1.2.0 及更早版本没有 `electron-updater`，升级到 1.3.1 必须手动安装一次；1.3.0 起才能应用内静默更新。macOS 未签名/未公证，暂不启用静默安装（`canAutoUpdate` 只在 Windows 打包版为 true）。
+- **首次迁移**：1.2.0 及更早版本没有 `electron-updater`，升级到 1.3.1 必须手动安装一次；1.3.0 起才能应用内静默更新。macOS 未签名/未公证，暂不启用静默安装（`canAutoUpdate` 只在 Windows 且 NSIS 登记目录匹配时为 true）。
 - **安全模型**：`contextIsolation` + `sandbox`，关闭 `nodeIntegration`；渲染进程只能通过 preload 暴露的 API 操作文件与网络。
 
 ## 开发与测试
@@ -183,7 +189,8 @@ UI 冒烟需要两个后台进程：`npm run demo`（127.0.0.1:8787）与 `FRAME
 | 点更新后弹 NSIS 安装向导 | 旧实现只打开安装包；或安装包改成了 assisted 但未走 `--updated /S` | 应用内 `electron-updater` + `quitAndInstall(true, true)`；首次安装才显示向导 |
 | 无法选择安装盘 | one-click 安装器固定装到 `%LOCALAPPDATA%\Programs` | `oneClick: false` + `allowToChangeInstallationDirectory: true`，并强制当前用户安装 |
 | 自动更新报缺少 `latest.yml` | 发布脚本只上传了 exe 与 blockmap | 发布资产必须包含 `latest.yml` |
-| 开发模式点更新报错 | `electron-updater` 需要打包后的 `app-update.yml` | 用 `release/win-unpacked/FrameKit.exe` 或安装版测试 |
+| 开发模式点更新报错 | `electron-updater` 需要打包后的 `app-update.yml` | 用 NSIS 安装版测试；`release/win-unpacked` 只能验证解析/合并，不能测试应用内更新 |
+| 从 `release/win-unpacked` 点更新后，`%LOCALAPPDATA%\Programs\FrameKit` 多出一份 | `win-unpacked` 也带 `app-update.yml`，旧 `canAutoUpdate` 只判断 `app.isPackaged`；NSIS 找不到 `InstallLocation` 就按默认路径全新安装 | `electron/install-context.ts` 只允许注册表登记目录匹配的副本自动更新；免安装/复制目录只下载安装包 |
 | 视频没有封面 / 预览只显示占位图 | 页面没有 `poster` / `og:image`，播放失败时也没有兜底画面 | 抽帧封面兜底：`electron/thumbnail.ts` 走 `framekit-thumb://`，播放失败时 `PreviewModal` 显示封面 |
 | 微博视频封面请求 403 | CDN 直链需要完整签名参数，简化 URL 无效 | 使用解析得到的完整签名 URL（`ssig` / `Expires` / `label` / `media_id`），并带正确 Referer |
 | 检查更新提示"请求频率受限" | GitHub API 对代理出口 IP 限流（匿名配额 60/小时/IP） | 自动回退网页通道；必要时在更新设置里填自建更新源 |
@@ -210,6 +217,7 @@ UI 冒烟需要两个后台进程：`npm run demo`（127.0.0.1:8787）与 `FRAME
 | 央视网点播页解析不到视频 | 页面只给 `hls_url`，`video.chapters[].url` 是空串 | 走 `electron/cctv.ts`：guid → videoinfoByGuid → getHttpVideoInfo → master m3u8 |
 | 央视只解析出 270P 一路 | 用了 `parentGuid`（整集 GUID），它的播放接口只暴露低清 | 改用页面 `guid`，读 `manifest.hls_h5e_url` 的多码率清单，可得流畅/标清/高清/超清四档 |
 | 央视高清和超清只生成一条资源 | 两者分辨率同为 720P | 资源 ID 用 `cctv_<pid>_<height>_<bandwidth>`，靠码率区分 |
+| 央视高清下载后整段绿紫条纹花屏 | 把 h5e 当普通 HLS 合并，H.264 负载仍是加密状态 | 按 `/h5e/` 识别后逐片解密再封装，见 `electron/cctv-decrypt/client.ts` |
 | HLS 下载的清晰度被偷偷升档 | 下载器用 `bestHlsVariant()` 覆盖了用户所选档位 | 请求地址本身是某档媒体清单时直接用它；只有 master 清单才挑最佳档 |
 | 更新代理 / 镜像设置无效 | electron-updater 用独立分区 `electron-updater`，设置却挂在 `defaultSession` | 代理、镜像与更新检查全部改用 `updaterSession()`（`session.fromPartition('electron-updater')`） |
 | 清空更新代理后仍不跟随系统代理 | 只实现了 `{ mode: 'direct' }` | 空代理用 `{ mode: 'system' }`，`direct` 才用直连 |
@@ -230,5 +238,5 @@ UI 冒烟需要两个后台进程：`npm run demo`（127.0.0.1:8787）与 `FRAME
 
 - UI 文案用中文；不要引入多余依赖；新类型放 `src/shared/types.ts`，跨进程数据结构保持同步。
 - 改 IPC 时同时更新 `preload.ts`、`FramekitApi` 与主进程 handler，并在渲染层做“方法不存在”的降级（旧 preload 会直接抛错）。
-- 改下载/解析逻辑后至少跑 `typecheck` + 对应冒烟；涉及 Bilibili 时跑 `test:bilibili`。
+- 改下载/解析逻辑后至少跑 `typecheck` + 对应冒烟；涉及 Bilibili 时跑 `test:bilibili`。测试自动更新必须用 NSIS 安装版，不能直接运行 `release/win-unpacked`。
 - 不要提交 `release/`、`.tmp/`、`out/`、`node_modules/`。

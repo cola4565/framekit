@@ -13,6 +13,8 @@ import type {
 import { sanitizeFilename } from './extractor'
 import { bestHlsVariant, isHlsUrl, parseHlsMaster, parseHlsMedia } from './hls'
 import { buildChildEnv } from './storage'
+import { CctvH5eDecryptWorker } from './cctv-decrypt/client'
+import { isCctvH5eStream } from './cctv-h5e'
 
 const CONCURRENCY = 3
 const MAX_RETAINED_TASKS = 300
@@ -743,6 +745,7 @@ export class DownloadManager {
     const mergedPath = `${finalPath}.merge-${process.pid}.mp4`
     task.tempPaths.push(partPath, mergedPath)
     let stream: ReturnType<typeof createWriteStream> | undefined
+    let decryptor: CctvH5eDecryptWorker | null = null
 
     try {
       if (!FFMPEG_PATH) throw new Error('未找到内置 ffmpeg，无法封装 HLS')
@@ -779,6 +782,13 @@ export class DownloadManager {
       }
       if (playlist.segments.length === 0) {
         throw new Error('HLS 清单里没有可下载的分片')
+      }
+
+      if (isCctvH5eStream(mediaUrl, task.request.pageUrl)) {
+        decryptor = new CctvH5eDecryptWorker()
+        task.message = '正在启动央视高清流解密…'
+        this.emit(task)
+        await decryptor.start()
       }
 
       stream = createWriteStream(partPath, { flags: 'w' })
@@ -848,7 +858,15 @@ export class DownloadManager {
 
         for (let offset = 0; offset < batch.length; offset += 1) {
           const index = cursor + offset
-          await writeBuffer(batch[offset].data)
+          let data = batch[offset].data
+          if (decryptor) {
+            task.message = `正在解密央视高清分片 ${index + 1}/${segments.length}`
+            this.emit(task)
+            const decrypted = await decryptor.decrypt(new Uint8Array(data))
+            data = Buffer.from(decrypted.buffer, decrypted.byteOffset, decrypted.byteLength)
+            task.controller.signal.throwIfAborted()
+          }
+          await writeBuffer(data)
           updateProgress(
             batch[offset].duration,
             `正在下载 HLS 分片 ${index + 1}/${segments.length}`
@@ -913,6 +931,7 @@ export class DownloadManager {
       task.finishedAt = Date.now()
       this.emit(task)
     } finally {
+      if (decryptor) await decryptor.close().catch(() => undefined)
       if (task.filePath) this.reservedPaths.delete(task.filePath.toLowerCase())
     }
   }

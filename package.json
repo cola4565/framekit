@@ -1,6 +1,6 @@
 {
   "name": "framekit",
-  "version": "1.3.9",
+  "version": "1.3.10",
   "private": true,
   "description": "FrameKit - a cross-platform toolkit for video editors and post-production artists.",
   "main": "out/main/index.js",
@@ -8,10 +8,12 @@
   "license": "MIT",
   "scripts": {
     "dev": "electron-vite dev",
+    "predev": "npm run build:cctv-worker",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "clean:build": "node scripts/clean-build.mjs",
-    "build": "npm run clean:build && npm run typecheck && electron-vite build",
+    "build": "npm run clean:build && npm run typecheck && electron-vite build && npm run build:cctv-worker",
+    "build:cctv-worker": "node scripts/build-cctv-worker.mjs",
     "dist": "npm run build && electron-builder --publish never",
     "dist:win": "npm run build && electron-builder --win --publish never",
     "dist:mac": "npm run build && electron-builder --mac --publish never",
@@ -22,7 +24,7 @@
     "test:weibo": "tsx scripts/weibo-smoke.ts",
     "test:cctv": "tsx scripts/cctv-smoke.ts",
     "test:cctv:live": "esbuild scripts/cctv-live-smoke.ts --bundle --platform=node --format=cjs --external:electron --outfile=.tmp/cctv-live-smoke.cjs && electron .tmp/cctv-live-smoke.cjs",
-    "test:cctv:download": "esbuild scripts/cctv-download-smoke.ts --bundle --platform=node --format=cjs --external:electron --external:ffmpeg-static --outfile=.tmp/cctv-download-smoke.cjs && electron .tmp/cctv-download-smoke.cjs",
+    "test:cctv:download": "node scripts/build-cctv-worker.mjs && esbuild scripts/cctv-download-smoke.ts --bundle --platform=node --format=cjs --external:electron --external:ffmpeg-static --outfile=.tmp/cctv-download-smoke.cjs && electron .tmp/cctv-download-smoke.cjs",
     "test:deep": "esbuild scripts/deep-smoke.ts --bundle --platform=node --format=cjs --external:electron --outfile=.tmp/deep-smoke.cjs && electron .tmp/deep-smoke.cjs",
     "test:generic": "esbuild scripts/generic-smoke.ts --bundle --platform=node --format=cjs --external:electron --outfile=.tmp/generic-smoke.cjs && electron .tmp/generic-smoke.cjs",
     "test:ui": "tsx scripts/ui-smoke.ts",
@@ -89,6 +91,14 @@
       {
         "from": "assets/trayTemplate@2x.png",
         "to": "trayTemplate@2x.png"
+      },
+      {
+        "from": "out/main/cctvDecryptWorker.js",
+        "to": "cctvDecryptWorker.js"
+      },
+      {
+        "from": "electron/cctv-decrypt/LICENSE",
+        "to": "cctv-h5e-decrypt-LICENSE.txt"
       }
     ],
     "files": [

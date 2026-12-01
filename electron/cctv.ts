@@ -229,8 +229,11 @@ export async function extractCctvPage(
   const duration =
     Number.parseFloat(play.video?.totalLength ?? '') || parseDurationText(info.len)
   const groupId = `cctv-${pid}`
+  const usesH5e = variants.some((variant) => /\/h5e\//i.test(variant.url))
   const warnings: string[] = [
-    '央视网使用 HLS 分片，下载时会自动抓取分片并封装为 MP4（含音轨）。'
+    usesH5e
+      ? '央视网高清档使用 H5 加密分片，下载时会先逐片解密，再封装为 MP4（含音轨）。'
+      : '央视网使用 HLS 分片，下载时会自动抓取分片并封装为 MP4（含音轨）。'
   ]
 
   const qualityLabels = cctvQualityLabels(variants)
@@ -258,7 +261,7 @@ export async function extractCctvPage(
       duration,
       poster,
       label: ['CCTV', detail].filter(Boolean).join(' · '),
-      discoveryLabel: '央视网 HLS · 自动封装 MP4',
+      discoveryLabel: usesH5e ? '央视网 HLS · 自动解密封装 MP4' : '央视网 HLS · 自动封装 MP4',
       isStream: true,
       qualityLabel: quality,
       groupId

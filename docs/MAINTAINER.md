@@ -54,7 +54,7 @@ icacls "node_modules\electron\dist" /grant *S-1-15-2-1:(OI)(CI)(RX) /T
 | `npm run typecheck` | 全量 TS 类型 | 无 |
 | `npm run test:parser` | 静态解析、去重、分类 | 无 |
 | `npm run test:download` | 普通文件下载、重名处理 | 无 |
-| `npm run test:update` | semver 比较与资产选择 | 无 |
+| `npm run test:update` | semver 比较、资产选择、自动更新资格与注册表路径解析 | 无 |
 | `npm run test:github` | 更新回退通道的解析：tag / atom feed / 资产列表 / 自建 feed / API 路由 / 镜像 | 无 |
 | `npm run test:weibo` | 微博 mid / layerid 解析与视频地址识别 | 无 |
 | `npm run test:deep` | 深度嗅探 | Electron |
@@ -100,7 +100,7 @@ npm run dist:win
 - `release/FrameKit-<version>-Windows-x64.exe`
 - `release/FrameKit-<version>-Windows-x64.exe.blockmap`
 - `release/latest.yml`（electron-updater 的版本与校验清单）
-- `release/win-unpacked/`（用于快速验证）
+- `release/win-unpacked/`（仅用于解析/下载/合并快速验证；不能测试应用内更新）
 
 `npm run dist:win` 会先执行构建清理，旧版本 exe、blockmap、DMG、`win-unpacked` 与旧 `out/` 不会混入本次产物。
 
@@ -125,6 +125,8 @@ $env:FRAMEKIT_DEBUG_PORT='9333'; npx tsx .tmp/bilibili-ui-e2e.ts   # 如该脚�
 最低要求：版本号正确、ffmpeg 可执行、Bilibili 1080P 下载后 `0:v:0` 与 `0:a:0` 都能解码。
 
 封面抽帧复用同一个内置 ffmpeg，所以上面第 2 步的 ffmpeg 校验同时覆盖了封面功能。抽帧本身不需要额外依赖，`electron/thumbnail.ts` 在主进程内直接调用 `ffmpeg-static`。
+
+`win-unpacked` 没有 NSIS 的 `InstallLocation` 登记，只是解压目录。上面这条链路只验证解析、下载与合并；自动更新必须用 NSIS 安装版验证，不能直接拿 `win-unpacked` 点“立即更新”。
 
 ### 4.4 提交并推送
 
@@ -177,12 +179,13 @@ gh release view v<version> --repo cola4565/framekit --json assets --jq '.assets[
 - `FrameKit-<version>-macOS-arm64.dmg`
 - `FrameKit-<version>-macOS-x64.dmg`
 
-最后在旧版本应用中点“检查更新”，确认能识别新版本与正确安装包。
+最后在旧版本 **NSIS 安装版** 中点“检查更新”，确认能识别新版本与正确安装包。
 
 Windows 还要验证两条链路：
 
 1. 首次安装：运行 exe 应出现标准安装向导，能选择安装盘/目录；`assets/installer.nsh` 会强制当前用户安装，不需要管理员权限。
 2. 静默更新：点击“立即更新”后在应用内显示下载进度，完成后“重启并安装”应沿用首次安装目录，不弹 NSIS 向导、不重新询问位置。
+3. 免安装版保护：直接运行 `release/win-unpacked/FrameKit.exe` 检查更新，弹窗应只提供“下载 Windows 安装包”，不能出现“立即更新 / 重启并安装”，也不应在 `%LOCALAPPDATA%\Programs\FrameKit` 新装一份。
 
 > 1.2.0 及更早版本没有内置 `electron-updater`，升级到 1.3.1 仍需手动安装一次；从 1.3.0 开始后续版本才能静默更新。macOS 应用内安装依赖 Apple 签名与公证，当前仍走 DMG 手动安装。
 
@@ -216,7 +219,8 @@ node github-release.mjs ───▶ Release v<version>
 | 更新时报缺少 `latest.yml` | Release 未上传更新清单；重新执行 `npm run release:github` 或手动补传 |
 | 点“立即更新”又弹安装向导 | 更新器没有以 `/S` 启动安装包，或安装包缺少 `--updated` 逻辑；确认 `quitAndInstall(true, true)` 与 1.3.1+ |
 | 首次安装无法选盘 | `nsis.oneClick` 被改回 true，或 `allowToChangeInstallationDirectory` 被关闭 |
-| 开发模式下自动更新报错 | `electron-updater` 需要打包产物；用 `release/win-unpacked/FrameKit.exe` 测试 |
+| 开发模式下自动更新报错 | `electron-updater` 需要打包产物；用 NSIS 安装版测试。`release/win-unpacked` 是免安装副本，不能测试自动更新 |
+| `win-unpacked` 点更新后多装一份到 `%LOCALAPPDATA%\Programs\FrameKit` | `win-unpacked` 也带 `app-update.yml`，NSIS 找不到 `InstallLocation` 会按默认路径全新安装；确认 `getAutoUpdateStatus()` 返回 `portable`，并且弹窗只显示“下载安装包” |
 | macOS 构建失败 | 查看 Actions 日志；`CSC_IDENTITY_AUTO_DISCOVERY=false` 已在 workflow 中设置 |
 
 ## 7. 数据与清理
