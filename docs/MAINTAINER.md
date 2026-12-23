@@ -57,11 +57,12 @@ icacls "node_modules\electron\dist" /grant *S-1-15-2-1:(OI)(CI)(RX) /T
 | `npm run test:update` | semver 比较、资产选择、自动更新资格与注册表路径解析 | 无 |
 | `npm run test:github` | 更新回退通道的解析：tag / atom feed / 资产列表 / 自建 feed / API 路由 / 镜像 | 无 |
 | `npm run test:weibo` | 微博 mid / layerid 解析与视频地址识别 | 无 |
+| `npm run test:douyin` | 抖音短链、iesdouyin 分享页与 `_ROUTER_DATA` 解析 | 无 |
 | `npm run test:deep` | 深度嗅探 | Electron |
 | `npm run test:bilibili` | 真实 Bilibili 解析 + 下载 + ffmpeg 合并 + 轨道校验 | 网络、Electron、可能需登录 |
 | `npm run test:ui` | 真实界面解析 / 下载 / 角标 / 截图 | 需先启动 demo 与 dev |
 
-爱给网与抖音目前使用真实页面手动回归：爱给网至少检查“未登录只返回公开预览”与规格提示；抖音至少检查视频流、独立音频流和合并后的 MP4 轨道。
+爱给网目前使用真实页面手动回归，至少检查“未登录只返回公开预览”与规格提示。抖音的链接识别与分享页解析已有 `test:douyin`，真实视频流、独立音频流和合并后的 MP4 轨道仍需手动回归。
 
 UI 冒烟完整流程（三个终端）：
 

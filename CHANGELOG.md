@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.11 — 2026-12-23
+
+### 修复
+
+- 修复抖音分享文案直接粘贴时提示“网址格式不正确”的问题：现在会自动从整段口令和说明文字中提取真实链接，并兼容 `https\://` 这类转义写法。
+- 修复抖音短链跳转到 `www.iesdouyin.com/share/video/<id>` 后专用解析不触发的问题；`video` / `note` / `share` 地址和带 `modal_id` 的弹层地址都会统一转换为标准视频页解析。
+- 抖音浏览器页面没有返回播放流时，会回退读取移动端分享页的 `_ROUTER_DATA` 获取单文件视频，避免直接解析失败。该兜底结果可能带水印，界面会明确提示。
+- 下载、预览代理与封面请求头补充识别 `iesdouyin.com` 和 `aweme.snssdk.com`，避免分享页兜底地址被漏掉。
+
+### 测试
+
+- 新增 `npm run test:douyin`，覆盖 `v.douyin.com` 短链、`iesdouyin` 分享页、`modal_id` 弹层与 `_ROUTER_DATA` 解析。
+- `npm run test:parser` 增加整段抖音分享文案的 URL 提取回归。
+- `npm run typecheck`、`npm run test:douyin`、`npm run test:parser` 通过；真实 Electron 流程成功解析本次分享文案，并获得带独立音轨的视频。
+
 ## 1.3.10 — 2026-12-01
 
 ### 修复
