@@ -43,6 +43,7 @@ import {
   kindMeta,
   percentOf
 } from './shared/format'
+import { extractUrlFromText } from './shared/url'
 
 type FilterKey = 'all' | ResourceKind
 type ToastTone = 'info' | 'success' | 'error'
@@ -158,9 +159,11 @@ export default function App(): React.JSX.Element {
     }
   }, [])
 
+  const inputUrl = useMemo(() => extractUrlFromText(url) ?? url.trim(), [url])
+
   const isBilibiliInput = useMemo(() => {
     try {
-      const parsed = new URL(url.trim())
+      const parsed = new URL(inputUrl)
       return (
         parsed.hostname === 'b23.tv' ||
         parsed.hostname === 'bilibili.com' ||
@@ -169,33 +172,35 @@ export default function App(): React.JSX.Element {
     } catch {
       return false
     }
-  }, [url])
+  }, [inputUrl])
 
   const isAigeiInput = useMemo(() => {
     try {
-      const parsed = new URL(url.trim())
+      const parsed = new URL(inputUrl)
       return parsed.hostname === 'aigei.com' || parsed.hostname.endsWith('.aigei.com')
     } catch {
       return false
     }
-  }, [url])
+  }, [inputUrl])
 
   const isDouyinInput = useMemo(() => {
     try {
-      const parsed = new URL(url.trim())
+      const parsed = new URL(inputUrl)
       return (
         parsed.hostname === 'v.douyin.com' ||
         parsed.hostname === 'douyin.com' ||
-        parsed.hostname.endsWith('.douyin.com')
+        parsed.hostname.endsWith('.douyin.com') ||
+        parsed.hostname === 'iesdouyin.com' ||
+        parsed.hostname.endsWith('.iesdouyin.com')
       )
     } catch {
       return false
     }
-  }, [url])
+  }, [inputUrl])
 
   const isWeiboInput = useMemo(() => {
     try {
-      const parsed = new URL(url.trim())
+      const parsed = new URL(inputUrl)
       const host = parsed.hostname
       return (
         host === 'weibo.com' ||
@@ -206,7 +211,7 @@ export default function App(): React.JSX.Element {
     } catch {
       return false
     }
-  }, [url])
+  }, [inputUrl])
 
   useEffect(() => {
     if (!isBilibiliInput) return
@@ -391,7 +396,7 @@ export default function App(): React.JSX.Element {
   }, [notify])
 
   const handleParse = async (): Promise<void> => {
-    const trimmed = url.trim()
+    const trimmed = inputUrl
     if (!trimmed || loading) return
     setLoading(true)
     setError(null)
@@ -425,8 +430,7 @@ export default function App(): React.JSX.Element {
         notify('剪贴板里没有文本', 'info')
         return
       }
-      const matchingUrl = text.match(/https?:\/\/[^\s"'<>]+/i)?.[0]
-      setUrl(matchingUrl ?? text.trim())
+      setUrl(extractUrlFromText(text) ?? text.trim())
     } catch (pasteError) {
       notify(errorMessage(pasteError), 'error')
     }

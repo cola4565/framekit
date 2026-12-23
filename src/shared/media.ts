@@ -6,8 +6,10 @@ const PROXY_HOST_SUFFIXES = [
   'bilivideo.cn',
   'hdslb.com',
   'douyin.com',
+  'iesdouyin.com',
   'douyinvod.com',
   'douyinpic.com',
+  'snssdk.com',
   'aigei.com'
 ]
 

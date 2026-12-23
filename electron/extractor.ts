@@ -8,6 +8,7 @@ import type {
   ParseStats,
   ResourceKind
 } from '../src/shared/types'
+import { extractUrlFromText } from '../src/shared/url'
 import { extractEmbeddedMediaCandidates, type EmbeddedScript } from './generic'
 
 const USER_AGENT =
@@ -1252,7 +1253,7 @@ function extractHtmlResources(
 }
 
 export function validateAndNormalizePageUrl(raw: string): string {
-  const trimmed = raw.trim()
+  const trimmed = (extractUrlFromText(raw) ?? raw).trim()
   if (!trimmed) throw new Error('请输入网页地址')
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
   let parsed: URL

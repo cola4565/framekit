@@ -4,8 +4,10 @@ import type { AddressInfo } from 'node:net'
 import {
   classifyResource,
   normalizeUrl,
-  parseStaticPage
+  parseStaticPage,
+  validateAndNormalizePageUrl
 } from '../electron/extractor'
+import { extractUrlFromText } from '../src/shared/url'
 
 const html = `<!doctype html>
 <html lang="en">
@@ -139,6 +141,17 @@ async function main(): Promise<void> {
     assert.equal(classifyResource('https://cdn.example.com/a/master.m3u8').kind, 'video')
     assert.equal(normalizeUrl('javascript:alert(1)', origin), null)
     assert.equal(normalizeUrl('//cdn.example.com/a.jpg', origin), 'http://cdn.example.com/a.jpg')
+
+    const douyinShareText =
+      '6.94 复制打开抖音，看看【TED演讲精选的作品】成事的四个步骤，每一步都反人性 # dou上热门 ... ' +
+      'https://v.douyin.com/VvCdpJqHmyQ/ :4pm 05/29 xfb:/ q@r.RX'
+    assert.equal(extractUrlFromText(douyinShareText), 'https://v.douyin.com/VvCdpJqHmyQ/')
+    assert.equal(validateAndNormalizePageUrl(douyinShareText), 'https://v.douyin.com/VvCdpJqHmyQ/')
+    assert.equal(
+      extractUrlFromText('... https\\://v.douyin.com/VvCdpJqHmyQ/ ...'),
+      'https://v.douyin.com/VvCdpJqHmyQ/'
+    )
+    assert.equal(extractUrlFromText('6.94 复制打开抖音，没有链接'), null)
 
     console.log(
       `PASS parser smoke: ${result.stats.images} images, ${result.stats.videos} videos, ` +

@@ -67,8 +67,10 @@ function isDouyinHostUrl(rawUrl: string): boolean {
   try {
     return hostMatches(new URL(rawUrl).hostname.toLowerCase(), [
       'douyin.com',
+      'iesdouyin.com',
       'douyinvod.com',
-      'douyinpic.com'
+      'douyinpic.com',
+      'snssdk.com'
     ])
   } catch {
     return false

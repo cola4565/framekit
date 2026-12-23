@@ -164,7 +164,12 @@ function isBilibiliPageUrl(rawUrl: string): boolean {
 function isDouyinPageUrl(rawUrl: string): boolean {
   try {
     const hostname = new URL(rawUrl).hostname.toLowerCase()
-    return hostname === 'douyin.com' || hostname.endsWith('.douyin.com')
+    return (
+      hostname === 'douyin.com' ||
+      hostname.endsWith('.douyin.com') ||
+      hostname === 'iesdouyin.com' ||
+      hostname.endsWith('.iesdouyin.com')
+    )
   } catch {
     return false
   }

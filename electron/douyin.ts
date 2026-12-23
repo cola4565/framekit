@@ -7,8 +7,11 @@ import { sanitizeFilename } from './extractor'
 const DOUYIN_PARTITION = 'persist:douyin'
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36'
+const MOBILE_USER_AGENT =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
 const LOAD_TIMEOUT_MS = 32000
 const CAPTURE_TIMEOUT_MS = 18000
+const SHARE_TIMEOUT_MS = 12000
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000
 const LOGIN_POLL_MS = 1000
 const LOGIN_COOKIE_NAMES = new Set(['sessionid', 'sessionid_ss', 'sid_tt'])
@@ -23,6 +26,17 @@ interface DouyinStream {
 }
 
 interface DouyinMetadata {
+  title: string
+  description?: string
+  poster?: string
+  width?: number
+  height?: number
+  duration?: number
+}
+
+export interface DouyinShareVideo {
+  awemeId?: string
+  url: string
   title: string
   description?: string
   poster?: string
@@ -60,7 +74,12 @@ function withTimeout<T>(promise: Promise<T>, milliseconds: number, fallback: T):
 }
 
 function isDouyinHost(hostname: string): boolean {
-  return hostname === 'douyin.com' || hostname.endsWith('.douyin.com')
+  return (
+    hostname === 'douyin.com' ||
+    hostname.endsWith('.douyin.com') ||
+    hostname === 'iesdouyin.com' ||
+    hostname.endsWith('.iesdouyin.com')
+  )
 }
 
 export function isDouyinPageUrl(rawUrl: string): boolean {
@@ -71,12 +90,42 @@ export function isDouyinPageUrl(rawUrl: string): boolean {
   }
 }
 
+export function extractDouyinAwemeId(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl)
+    if (!isDouyinHost(parsed.hostname.toLowerCase())) return null
+    const pathMatch =
+      /^\/(?:video|note)\/(\d+)/i.exec(parsed.pathname) ??
+      /^\/share\/(?:video|note)\/(\d+)/i.exec(parsed.pathname)
+    if (pathMatch) return pathMatch[1]
+    for (const key of ['modal_id', 'aweme_id']) {
+      const value = parsed.searchParams.get(key)
+      if (value && /^\d{8,}$/.test(value)) return value
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function canonicalDouyinVideoUrl(rawUrl: string): string | null {
+  const awemeId = extractDouyinAwemeId(rawUrl)
+  if (!awemeId) return null
+  let kind: 'video' | 'note' = 'video'
+  try {
+    if (/\/note\//i.test(new URL(rawUrl).pathname)) kind = 'note'
+  } catch {
+    // Ignore malformed URLs; the extracted id is still enough to build the canonical URL.
+  }
+  return `https://www.douyin.com/${kind}/${awemeId}`
+}
+
 export function isDouyinVideoUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl)
     const host = parsed.hostname.toLowerCase()
     if (host === 'v.douyin.com') return true
-    return isDouyinHost(host) && /^\/(?:video|note)\/\d+/i.test(parsed.pathname)
+    return isDouyinHost(host) && Boolean(extractDouyinAwemeId(rawUrl))
   } catch {
     return false
   }
@@ -311,11 +360,122 @@ function formatBitrate(bitrate: number): string {
   return bitrate >= 1000 ? `${(bitrate / 1000).toFixed(1)}Mbps` : `${Math.round(bitrate)}kbps`
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function firstHttpUrl(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined
+  for (const item of value) {
+    if (typeof item === 'string' && /^https?:\/\//i.test(item)) return item
+  }
+  return undefined
+}
+
+function findShareItem(value: unknown, depth = 0): Record<string, unknown> | null {
+  if (!isRecord(value) || depth > 8) return null
+  if (Array.isArray(value.item_list) && value.item_list.length > 0) {
+    const first = value.item_list[0]
+    if (isRecord(first)) return first
+  }
+  for (const child of Object.values(value)) {
+    const found = findShareItem(child, depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
+function bestSharePlayUrl(video: Record<string, unknown>): string | undefined {
+  let bestUrl: string | undefined
+  let bestBitrate = -1
+  if (Array.isArray(video.bit_rate)) {
+    for (const entry of video.bit_rate) {
+      if (!isRecord(entry) || !isRecord(entry.play_addr)) continue
+      const candidate = firstHttpUrl(entry.play_addr.url_list)
+      const bitrate = typeof entry.bit_rate === 'number' ? entry.bit_rate : 0
+      if (candidate && bitrate > bestBitrate) {
+        bestUrl = candidate
+        bestBitrate = bitrate
+      }
+    }
+  }
+  if (bestUrl) return bestUrl
+  return isRecord(video.play_addr) ? firstHttpUrl(video.play_addr.url_list) : undefined
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+export function parseDouyinShareHtml(
+  html: string,
+  fallbackAwemeId?: string
+): DouyinShareVideo | null {
+  const match =
+    /window\._ROUTER_DATA\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i.exec(html)
+  if (!match) return null
+  let data: unknown
+  try {
+    data = JSON.parse(match[1])
+  } catch {
+    return null
+  }
+  const item = findShareItem(data)
+  if (!item) return null
+  const video = isRecord(item.video) ? item.video : null
+  if (!video) return null
+  const url = bestSharePlayUrl(video)
+  if (!url) return null
+  const rawTitle = typeof item.desc === 'string' ? item.desc : ''
+  const author = isRecord(item.author) && typeof item.author.nickname === 'string'
+    ? item.author.nickname
+    : ''
+  const cover = isRecord(video.cover) ? firstHttpUrl(video.cover.url_list) : undefined
+  const rawDuration = finiteNumber(video.duration)
+  const duration = rawDuration && rawDuration > 0 ? rawDuration / 1000 : undefined
+  return {
+    awemeId:
+      typeof item.aweme_id === 'string' && item.aweme_id
+        ? item.aweme_id
+        : fallbackAwemeId,
+    url,
+    title: cleanTitle(rawTitle || author) || '抖音视频',
+    description: rawTitle || undefined,
+    poster: cover,
+    width: finiteNumber(video.width),
+    height: finiteNumber(video.height),
+    duration
+  }
+}
+
+async function fetchDouyinShareVideo(awemeId: string): Promise<DouyinShareVideo | null> {
+  const shareUrl = `https://www.iesdouyin.com/share/video/${awemeId}/`
+  try {
+    const response = await fetch(shareUrl, {
+      headers: {
+        'user-agent': MOBILE_USER_AGENT,
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8'
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(SHARE_TIMEOUT_MS)
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      return null
+    }
+    return parseDouyinShareHtml(await response.text(), awemeId)
+  } catch {
+    return null
+  }
+}
+
 export async function extractDouyinPage(
   pageUrl: string,
   onProgress: (progress: ParseProgress) => void
 ): Promise<DouyinExtractResult> {
   const browserSession = douyinSession()
+  const targetUrl = canonicalDouyinVideoUrl(pageUrl) ?? pageUrl
   const browser = new BrowserWindow({
     show: false,
     skipTaskbar: true,
@@ -352,7 +512,7 @@ export async function extractDouyinPage(
       percent: 62
     })
 
-    await withTimeout(browser.loadURL(pageUrl).catch(() => undefined), LOAD_TIMEOUT_MS, undefined)
+    await withTimeout(browser.loadURL(targetUrl).catch(() => undefined), LOAD_TIMEOUT_MS, undefined)
     if (!browser.isDestroyed()) {
       await delay(1800)
       await browser.webContents
@@ -387,7 +547,7 @@ export async function extractDouyinPage(
       await delay(250)
     }
 
-    const metadata = (await withTimeout(
+    let metadata = (await withTimeout(
       browser.isDestroyed()
         ? Promise.resolve(null)
         : browser.webContents.executeJavaScript(
@@ -412,19 +572,57 @@ export async function extractDouyinPage(
       null
     )) as DouyinMetadata | null
 
-    const groups = groupStreams(streams)
+    let groups = groupStreams(streams)
+    const browserFinalUrl = browser.isDestroyed()
+      ? targetUrl
+      : browser.webContents.getURL() || targetUrl
+    const awemeId =
+      extractDouyinAwemeId(browserFinalUrl) ??
+      extractDouyinAwemeId(targetUrl) ??
+      extractDouyinAwemeId(pageUrl)
+    let shareVideo: DouyinShareVideo | null = null
+    if (groups.length === 0 && awemeId) {
+      onProgress({
+        stage: 'network',
+        message: '页面没有返回播放流，正在改读抖音分享页…',
+        percent: 88
+      })
+      shareVideo = await fetchDouyinShareVideo(awemeId)
+    }
+    if (shareVideo) {
+      groups = [
+        {
+          video: {
+            url: shareVideo.url,
+            kind: 'video',
+            mime: 'video/mp4',
+            at: Date.now(),
+            sessionKey: '',
+            bitrate: 0
+          }
+        }
+      ]
+      metadata = {
+        title: shareVideo.title || metadata?.title || '抖音视频',
+        description: shareVideo.description ?? metadata?.description,
+        poster: shareVideo.poster ?? metadata?.poster,
+        width: shareVideo.width ?? metadata?.width,
+        height: shareVideo.height ?? metadata?.height,
+        duration: shareVideo.duration ?? metadata?.duration
+      }
+    }
     if (groups.length === 0) {
       throw new Error(
         '抖音页面没有返回可下载的视频流，可能需要完成验证码、登录，或该视频已设为不可访问'
       )
     }
 
-    const finalUrl = browser.isDestroyed() ? pageUrl : browser.webContents.getURL() || pageUrl
+    const finalUrl =
+      (awemeId ? canonicalDouyinVideoUrl(browserFinalUrl) : null) ??
+      browserFinalUrl
     const title = cleanTitle(metadata?.title) || '抖音视频'
     const titleBase =
       sanitizeFilename(title.split('#')[0].trim()).slice(0, 70) || 'douyin-video'
-    const awemeId =
-      /\/video\/(\d+)/.exec(finalUrl)?.[1] ?? /\/video\/(\d+)/.exec(pageUrl)?.[1] ?? 'video'
     const warnings: string[] = []
 
     const resources: MediaResource[] = groups.map((group, index) => {
@@ -447,17 +645,21 @@ export async function extractDouyinPage(
         duration: metadata?.duration,
         poster: metadata?.poster || undefined,
         label: `${title}${quality}`,
-        discoveryLabel: '抖音专用解析 · 下载后自动合并音轨',
+        discoveryLabel: shareVideo
+          ? '抖音专用解析 · 分享页直取'
+          : '抖音专用解析 · 下载后自动合并音轨',
         isStream: false,
         audioUrl: audio?.url,
         audioMime: 'audio/mp4',
         qualityLabel: bitrateLabel || undefined,
         mergeAudio: Boolean(audio),
-        groupId: `douyin-${awemeId}`
+        groupId: `douyin-${awemeId ?? 'video'}`
       }
     })
 
-    if (resources.some((resource) => resource.mergeAudio)) {
+    if (shareVideo) {
+      warnings.push('抖音页面没有返回播放流，已从分享页直取单文件视频，结果可能带水印。')
+    } else if (resources.some((resource) => resource.mergeAudio)) {
       warnings.push('抖音的视频流与音频流是分离的，下载完成后会自动合并为标准 MP4。')
     } else {
       warnings.push('没有捕获到独立音频流，下载结果可能是无声视频。')

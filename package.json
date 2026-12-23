@@ -22,6 +22,7 @@
     "test:update": "tsx scripts/update-smoke.ts",
     "test:github": "tsx scripts/github-fallback-smoke.ts",
     "test:weibo": "tsx scripts/weibo-smoke.ts",
+    "test:douyin": "tsx scripts/douyin-smoke.ts",
     "test:cctv": "tsx scripts/cctv-smoke.ts",
     "test:cctv:live": "esbuild scripts/cctv-live-smoke.ts --bundle --platform=node --format=cjs --external:electron --outfile=.tmp/cctv-live-smoke.cjs && electron .tmp/cctv-live-smoke.cjs",
     "test:cctv:download": "node scripts/build-cctv-worker.mjs && esbuild scripts/cctv-download-smoke.ts --bundle --platform=node --format=cjs --external:electron --external:ffmpeg-static --outfile=.tmp/cctv-download-smoke.cjs && electron .tmp/cctv-download-smoke.cjs",
